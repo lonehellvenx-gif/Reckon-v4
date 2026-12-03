@@ -30,8 +30,35 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK (Pre-installed)
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo ">>> Using pre-installed Android SDK at: $SDK_DIR"
+
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            echo ">>> Found sdkmanager: $SDKMANAGER"
+            mkdir -p "$HOME/.android"
+            touch "$HOME/.android/repositories.cfg"
+            set +o pipefail
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+
+            PKGS=()
+            [ -d "$SDK_DIR/platforms/android-34" ] || PKGS+=("platforms;android-34")
+            [ -d "$SDK_DIR/build-tools/34.0.0" ] || PKGS+=("build-tools;34.0.0")
+            if [ "${#PKGS[@]}" -gt 0 ]; then
+              echo ">>> Installing missing SDK packages: ${PKGS[*]}"
+              "$SDKMANAGER" --sdk_root="$SDK_DIR" "${PKGS[@]}" || echo "WARNING: sdkmanager install exited non-zero; Gradle akan mengunduh otomatis jika diperlukan."
+            else
+              echo ">>> platforms;android-34 & build-tools;34.0.0 sudah tersedia."
+            fi
+          else
+            echo "WARNING: sdkmanager tidak ditemukan, mengandalkan Android SDK bawaan runner."
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
