@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       zip_file:
-        description: 'Nama file ZIP spesifik (kosongkan untuk otomatis pakai ZIP terbaru)'
+        description: 'Nama file ZIP spesifik (kosongkan untuk otomatis pakai ZIP terbaru, mis. Reckon-Android-v3.6.0.zip)'
         required: false
         default: ''
 
@@ -65,7 +65,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Extract Latest ZIP & Prepare Project
+      - name: Extract Target ZIP & Prepare Project
         env:
           INPUT_ZIP: ${{ github.event.inputs.zip_file }}
         run: |
@@ -81,8 +81,13 @@ jobs:
               TS=$(git log -1 --format="%ct" -- "$CLEAN" 2>/dev/null || echo 0)
               [ -n "$TS" ] || TS=0
               echo "Found ZIP: $CLEAN (commit_ts=$TS)"
-              if [ "$TS" -gt "$LATEST_TS" ] || { [ "$TS" -eq "$LATEST_TS" ] && [[ "$CLEAN" > "$ZIP_FILE" ]]; }; then
+              if [ "$TS" -gt "$LATEST_TS" ]; then
                 LATEST_TS="$TS"
+                ZIP_FILE="$CLEAN"
+              elif [ "$TS" -eq "$LATEST_TS" ] && [ -n "$ZIP_FILE" ]; then
+                TOP=$(printf '%s\n%s\n' "$ZIP_FILE" "$CLEAN" | sort -V | tail -n 1)
+                ZIP_FILE="$TOP"
+              elif [ "$TS" -eq "$LATEST_TS" ]; then
                 ZIP_FILE="$CLEAN"
               fi
             done < <(find . -maxdepth 1 -type f -name '*.zip' -print0)
@@ -139,13 +144,16 @@ jobs:
       - name: Run Unit Tests
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          gradle testDebugUnitTest --no-daemon --stacktrace
+          gradle testDebugUnitTest --no-daemon --stacktrace --continue || {
+            echo "=== RINGKASAN UNIT TEST GAGAL ==="
+            grep -rn "<failure " app/build/test-results/testDebugUnitTest/ || true
+            exit 1
+          }
 
       - name: Build APK
         working-directory: ${{ env.PROJECT_DIR }}
         env:
           DOMPETKU_KEYSTORE_PASSWORD: ${{ secrets.DOMPETKU_KEYSTORE_PASSWORD }}
-          DOMPETKU_KEYSTORE_ALIAS: ${{ secrets.DOMPETKU_KEY_ALIAS }}
           DOMPETKU_KEY_ALIAS: ${{ secrets.DOMPETKU_KEY_ALIAS }}
           DOMPETKU_KEY_PASSWORD: ${{ secrets.DOMPETKU_KEY_PASSWORD }}
         run: |
